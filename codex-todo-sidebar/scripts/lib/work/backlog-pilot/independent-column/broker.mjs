@@ -5,8 +5,7 @@ import {homedir} from 'node:os';
 import {DatabaseSync} from 'node:sqlite';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
-import {createCdpClient} from './vendor/codex-model-picker/cdp-client.mjs';
-import {fetchDevToolsTargets} from './vendor/codex-model-picker/devtools.mjs';
+import {connectWindow,appWindow} from './window-link.mjs';
 import {buildRendererSource,readSelectedId} from './renderer.mjs';
 const root=path.dirname(fileURLToPath(import.meta.url));
 const profile=createRequire(import.meta.url)('../../../scripts/profile.cjs');
@@ -41,11 +40,7 @@ function resolved(thread,project){
  return home;
 }
 let publishedGeneration=-1;
-const keeperPath=path.join(process.env.LOCALAPPDATA||homedir(),'CodexModelPicker/renderer-hook-keeper.json');
-async function connection(){
-  if(process.env.TODO_SIDEBAR_PORT)return {status:'attached',port:Number(process.env.TODO_SIDEBAR_PORT)};
-  return JSON.parse(await fs.readFile(keeperPath,'utf8'));
-}
+const hostPort=Number(process.env.TODO_SIDEBAR_PORT);
 const statePath=path.join(profile.runtime,'runtime.json');
 const stopPath=path.join(profile.runtime,'stop.request');
 const receipts=new Map();let running=true,entry=null,attachedAt=null;
@@ -180,7 +175,7 @@ function contextParams(doc){
  return doc.uniqueId?{uniqueContextId:doc.uniqueId}:{contextId:doc.id};
 }
 async function connect(target,port){
- const client=createCdpClient(target.webSocketDebuggerUrl,WebSocket,{openTimeoutMs:2500,requestTimeoutMs:2500});
+ const client=connectWindow(target.webSocketDebuggerUrl);
  const session={client,target,port,context:null,bound:null,accepting:false};
  entry=session;
  client.on('Runtime.executionContextCreated',({context})=>{
@@ -281,16 +276,7 @@ async function disconnect(cleanup=true){
  }
  old.client.close();
 }
-async function currentTarget(){
- const keeper=await connection();
- if(keeper.status!=='attached'||!Number.isInteger(keeper.port))throw Error('当前没有可用的待办栏桌面连接。');
- const pages=(await fetchDevToolsTargets(keeper.port,{timeoutMs:1500})).filter(t=>t.type==='page'&&t.url==='app://-/index.html');
- if(pages.length!==1)throw Error('Codex 主窗口未出现或不是唯一目标。');
- const target=pages[0],socket=new URL(target.webSocketDebuggerUrl);
- if(socket.protocol!=='ws:'||!['127.0.0.1','localhost','[::1]'].includes(socket.hostname)||
-    Number(socket.port)!==keeper.port||socket.pathname!=='/devtools/page/'+target.id)throw Error('主窗口连接身份不一致。');
- return {port:keeper.port,target};
-}
+const currentTarget=()=>appWindow(hostPort);
 async function askedToStop(){
  try{await fs.access(stopPath);return true;}catch{return !running;}
 }
@@ -304,18 +290,10 @@ async function sameTarget(session){
  const current=await currentTarget();
  return current.port===session.port&&current.target.id===session.target.id;
 }
-async function keeperAlive(){
- try{
-  const keeper=await connection();
-  if(!Number.isInteger(keeper.pid)||keeper.pid<=0||keeper.status!=='attached')return false;
-  process.kill(keeper.pid,0);
-  return true;
- }catch{return false;}
-}
 async function firstMount(){
  let target,port;
  try{({target,port}=await currentTarget());}
- catch(e){if(await keeperAlive())return recover(e.message);throw e;}
+ catch(e){throw e;}
  const session=await connect(target,port),deadline=performance.now()+3000;
  const firstContext=session.context;
  do{
@@ -333,7 +311,6 @@ async function firstMount(){
   }
   await sleepUntilCheck(300);
  }while(performance.now()<deadline);
- if(await keeperAlive())return recover('等待主窗口完成布局。');
  throw Error('当前聊天窗口尚未就绪，待办栏未挂载。');
 }
 
@@ -349,14 +326,7 @@ async function recover(reason){
   try{current=await currentTarget();}
   catch{
    stableKey=null;absentSince??=performance.now();
-   if(performance.now()-absentSince>=windowMs){
-     if(!await keeperAlive())throw Error('主窗口和原启动服务均不可用，等待下次启动。');
-     if(lastPhase!=='waiting-window'){
-       lastPhase='waiting-window';
-       await publish(lastPhase,{reason:'等待唯一的主窗口重新就绪。'});
-     }
-     retryMs=10000;continue;
-   }
+   if(performance.now()-absentSince>=windowMs)throw Error('主窗口连接已结束。');
    retryMs=Math.min(3000,retryMs*2);continue;
   }
   absentSince=null;

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import {spawn} from 'node:child_process';
 import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
@@ -14,9 +15,17 @@ function ensureVersion(){if(+process.versions.node.split('.')[0]<24)throw Error(
 function install(){
  const target=path.join(home,'skills','codex-todo-sidebar');
  if(path.resolve(pkg)===path.resolve(target))return print({installed:true,target});
- if(fs.existsSync(target))throw Error('目标目录已有安装，未覆盖。请先备份或移走旧版。');
+
  const files=fs.readdirSync(pkg,{recursive:true});
  for(const f of files)if(fs.lstatSync(path.join(pkg,f)).isSymbolicLink()||/(^|[\\/])(\.git|node_modules|\.env)([\\/]|$)/.test(f))throw Error('请使用干净的 Skill 目录。');
+ if(fs.existsSync(target)){
+   const names=fs.readdirSync(target,{recursive:true}).sort();
+   if(!fs.lstatSync(target).isSymbolicLink()&&JSON.stringify([...files].sort())===JSON.stringify(names)&&
+     files.every(f=>{const dest=path.join(target,f),s=fs.lstatSync(dest);
+      return !s.isSymbolicLink()&&(s.isDirectory()?fs.statSync(path.join(pkg,f)).isDirectory():fs.readFileSync(dest).equals(fs.readFileSync(path.join(pkg,f))));}))
+     return print({installed:true,unchanged:true,target});
+   throw Error('目标目录已有不同版本，未覆盖。请先停止旧版并备份原 Skill 目录。');
+ }
  fs.mkdirSync(path.dirname(target),{recursive:true});
  const temp=path.join(path.dirname(target),'.install-'+randomUUID());
  fs.cpSync(pkg,temp,{recursive:true,force:false,errorOnExist:true});
@@ -25,15 +34,47 @@ function install(){
  fs.renameSync(temp,target);
  print({installed:true,target});
 }
+function edgeExe(){
+ return [process.env['ProgramFiles(x86)'],process.env.ProgramFiles,process.env.LOCALAPPDATA].filter(Boolean)
+  .map(d=>path.join(d,'Microsoft','Edge','Application','msedge.exe')).find(f=>fs.existsSync(f));
+}
 async function main(){
  ensureVersion();
- if(cmd==='help')return console.log('doctor | install | serve | desktop [--port N] [--capture] | status | stop | list | add --title TEXT | queue | start --id ID --evidence TEXT | done --id ID --evidence TEXT | cancel --id ID --evidence TEXT | link-text --file PATH | unlink-text | plan | read-plan | weekly | self-test\nFor desktop commands add --desktop and, if needed, --thread UUID.');
+ if(cmd==='help')return console.log('doctor | install | install-and-open | dock | serve | desktop --port N [--capture] | status | stop | list | add --title TEXT | queue | start --id ID --evidence TEXT | done --id ID --evidence TEXT | cancel --id ID --evidence TEXT | link-text --file PATH | unlink-text | plan | read-plan | weekly | self-test\nFor desktop commands add --desktop and, if needed, --thread UUID.');
  if(cmd==='install')return install();
+ if(cmd==='install-and-open'){
+   install();
+   const entry=path.join(home,'skills','codex-todo-sidebar','scripts','sidebar.mjs');
+   process.env.TODO_SIDEBAR_MODE='standalone';
+   const {default:local}=await import('./lib/scripts/profile.cjs');
+   function mounted(pid){
+     try{
+       const shown=read(path.join(local.runtime,'display.json')),position=read(path.join(local.runtime,'dock.json'));
+       if(shown.pid!==pid||!position.visible||shown.tabs.length!==6)return false;
+       process.kill(pid,0);return true;
+     }catch{return false;}
+   }
+   const lock=path.join(local.runtime,'controller.json');
+   if(fs.existsSync(lock)&&mounted(read(lock).pid))return print({alreadyRunning:true});
+   const child=spawn(process.execPath,[entry,'dock'],{windowsHide:true,detached:true,stdio:['ignore','ignore','pipe']});
+   let problem='';
+   child.stderr.setEncoding('utf8').on('data',s=>{problem=(problem+s).slice(-550);});
+   for(let i=0;i<230;i++){
+     if(child.exitCode!==null)break;
+     if(mounted(child.pid)){
+        child.stderr.destroy();child.unref();
+        return print({rightPanel:'ready',pid:child.pid});
+     }
+     await new Promise(resolve=>setTimeout(resolve,200));
+   }
+   child.stderr.destroy();child.unref();
+   throw Error('安装已完成，靠右窗口未就绪。'+problem);
+ }
  if(cmd==='doctor'){
   const {DatabaseSync}=await import('node:sqlite');
   const db=new DatabaseSync(':memory:');db.close();
-  return print({version:'1.0.0',node:process.versions.node,sqlite:true,standalone:true,nativeIndex:fs.existsSync(path.join(home,'state_5.sqlite')),
-    desktopConnectionFile:fs.existsSync(path.join(process.env.LOCALAPPDATA||os.homedir(),'CodexModelPicker','renderer-hook-keeper.json'))});
+  return print({version:'1.1.0',node:process.versions.node,sqlite:true,standalone:true,nativeIndex:fs.existsSync(path.join(home,'state_5.sqlite')),
+    companion:!!edgeExe(),platform:process.platform});
  }
  if(cmd==='self-test')return import('./self-test.mjs');
  process.env.TODO_SIDEBAR_MODE=cmd==='desktop'||args.includes('--desktop')?'desktop':'standalone';
@@ -42,7 +83,10 @@ async function main(){
  const running=()=>{try{const x=read(lock);if(!Number.isInteger(x.pid)||x.pid<1)return false;process.kill(x.pid,0);return x.pid;}catch(e){return e.code==='EPERM'?'unknown':false;}};
  if(cmd==='status'){
   const f=path.join(p.runtime,'runtime.json');
-  return print({data:p.root,mode:process.env.TODO_SIDEBAR_MODE,pid:running(),lastDesktopReceipt:p.native&&fs.existsSync(f)?read(f):null});
+  const dock=path.join(p.runtime,'dock.json'),display=path.join(p.runtime,'display.json');
+  const pid=running();
+  const rightPanel=!!(pid&&fs.existsSync(dock)&&fs.existsSync(display)&&read(display).pid===pid&&read(dock).visible);
+  return print({data:p.root,mode:rightPanel?'dock':process.env.TODO_SIDEBAR_MODE,pid,rightPanel,lastDesktopReceipt:p.native&&fs.existsSync(f)?read(f):null});
  }
  if(cmd==='stop'){
    if(!running())return print({stopped:true});
@@ -52,11 +96,12 @@ async function main(){
    return print({stopped:true});
  }
  const {default:api}=await import('./lib/work/backlog-pilot/light/server.cjs');
- if(['desktop','serve'].includes(cmd)){
+ if(['desktop','serve','dock'].includes(cmd)){
+   if(cmd==='dock'&&(p.native||process.platform!=='win32'||!edgeExe()))throw Error('靠右显示需要 Windows 和 Microsoft Edge。独立模式请用 serve。');
    if(running())throw Error('本模式已启动，请先检查 status。');
    if(cmd==='desktop'){
      if(api.directory.problem)throw api.directory.problem;
-     if(args.includes('--port')&&(!/^\d+$/.test(value('--port'))||+value('--port')<1||+value('--port')>65535))throw Error('端口无效。');
+     if(!args.includes('--port')||(!/^\d+$/.test(value('--port'))||+value('--port')<1||+value('--port')>65535))throw Error('端口无效。');
      if(value('--port'))process.env.TODO_SIDEBAR_PORT=value('--port');else delete process.env.TODO_SIDEBAR_PORT;
      process.env.TODO_CAPTURE=args.includes('--capture')?'yes':'no';
    }
@@ -68,7 +113,24 @@ async function main(){
    fs.writeFileSync(lock,JSON.stringify({pid:process.pid,id}),{flag:'wx'});
    process.on('exit',()=>{try{if(read(lock).id===id)fs.unlinkSync(lock);}catch{}});
    fs.rmSync(stop,{force:true});
-   if(cmd==='serve')return import('./lib/scripts/console.mjs');
+   if(cmd==='serve'||cmd==='dock'){
+     const service=await import('./lib/scripts/console.mjs');
+     const url=await service.ready;
+     if(cmd==='serve'){console.log(url);return;}
+     const launcher=path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
+     const handle=path.join(p.runtime,'dock.json');
+     fs.rmSync(handle,{force:true});
+     const env={...process.env,TODO_CONTROLLER:String(process.pid),TODO_LINK:url,TODO_EDGE:edgeExe(),TODO_EDGE_PROFILE:path.join(p.runtime,'edge'),TODO_DOCK_STATUS:handle,TODO_STOP:stop,TODO_CS:path.join(pkg,'scripts','lib','scripts','RightPanel.cs')};
+     const script="$ErrorActionPreference='Stop'; Add-Type -Path $env:TODO_CS; exit [RightPanel]::Run()";
+     try{
+       const code=await new Promise((resolve,reject)=>{
+         const helper=spawn(launcher,['-NoLogo','-NonInteractive','-NoProfile','-Command',script],{windowsHide:true,stdio:['ignore','inherit','inherit'],env});
+         helper.once('error',reject);helper.once('exit',resolve);
+       });
+       if(code!==0)throw Error(({11:'需要 64 位 Windows。',12:'未识别到唯一的可见 Codex 主窗口。请保留一个主窗口并取消最小化。',13:'未识别到独立待办窗口，请关闭旧待办窗口或使用 serve。',14:'暂时不能定位待办窗口。'})[code]||'待办窗口未能靠右显示。');
+     }finally{await service.close();}
+     return;
+   }
    await import('./lib/work/backlog-pilot/independent-column/broker.mjs');
    const r=read(path.join(p.runtime,'runtime.json'));
    if(r.status==='suspended')throw Error(r.reason||'未接入桌面。');

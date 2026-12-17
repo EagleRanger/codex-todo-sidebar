@@ -1,49 +1,55 @@
-# Codex 待办侧栏控制台
+# Codex 待办清单
 
-在一个地方看清正在做什么、接下来做什么、哪些事情还在等确认。可独立运行，也可在具备受支持连接的 Codex 桌面窗口右侧使用。
+在 Windows 上把待办清单放到 Codex 窗口右边。记录当前任务，查看执行进度，按阶段安排工作。首次使用从空白清单开始。
 
-**[下载 v1.0.0 安装包](https://github.com/EagleRanger/codex-todo-sidebar/releases/download/v1.0.0/codex-todo-sidebar-v1.0.0.zip)** · [运行手册](codex-todo-sidebar/references/operation.md) · [Skill 入口](codex-todo-sidebar/SKILL.md)
+**[下载 v1.1.0 安装包](https://github.com/EagleRanger/codex-todo-sidebar/releases/download/v1.1.0/codex-todo-sidebar-v1.1.0.zip)** · [使用与升级](codex-todo-sidebar/references/operation.md) · [Skill 入口](codex-todo-sidebar/SKILL.md)
 
-如果它帮到了你，欢迎给本仓库点一个 Star。
+如果这个工具方便了你的工作，欢迎给本仓库点一个 Star。
 
-![工作清单界面，使用示例数据](codex-todo-sidebar/assets/preview.png)
+![待办清单示例数据](codex-todo-sidebar/assets/preview.png)
 
-## 快速开始
+## 第一次使用
 
-Windows 10/11，安装 Node.js 24 或以上完整版。解压下载的 ZIP，进入解压后的父目录。也可以从本仓库根目录运行下列命令。无需安装 npm 包。
+1. 使用 Windows 10/11 x64、Microsoft Edge 和 Node.js 24 或以上。打开 Windows 商店版 Codex，保留一个可见主窗口。
+2. 解压 ZIP，进入 `codex-todo-sidebar` 文件夹，双击 **Install-and-Open.cmd**。
+3. 看到右边的待办清单后即可记录。下次需要时再双击打开，已有运行实例会复用。
+
+只需解压一次。安装器不会更改 Codex 启动参数或开机设置。已有其他版本时请先停止服务，备份旧 Skill 目录并移出，再安装新版。用户数据目录与程序分开。
+
+默认显示的是跟随 Codex 的独立窗口，使用系统 Edge 的应用模式。无需调试端口、聊天索引或登录信息。窗口右边空间不足时可能覆盖一部分主窗口，建议留出约 330 像素。仅复制 Skill 不会自动弹窗。
+
+## 用法
+
+| 栏目 | 用途 |
+| --- | --- |
+| 执行 | 查看正在做的事、执行顺序和历史回执 |
+| 近期 | 安排眼前的工作，点开项目方向调整目标与阶段 |
+| 中期 | 维护稍后推进的正式事项 |
+| 远期 | 存放尚未立项的想法和草稿 |
+| 工作 | 汇总工作原卡、读取指定的 UTF-8 文本 |
+
+右上角「总待办」可以搜索和筛选。左键看详情，右键改状态。文本同步只读，双边编辑会提示核对。完成子项不会直接签结整个阶段。
+
+## 命令行
+
+在含有 SKILL.md 的目录中运行。无需 npm 安装。
 
 ```powershell
-cd codex-todo-sidebar
 node scripts/sidebar.mjs doctor
 node scripts/sidebar.mjs self-test
-node scripts/sidebar.mjs install
-node scripts/sidebar.mjs serve
+node scripts/sidebar.mjs install-and-open
+node scripts/sidebar.mjs status
+node scripts/sidebar.mjs stop
 ```
 
-用本机浏览器打开最后一条命令输出的链接，保留进程。链接含本次临时访问码，请勿公开。只想使用独立控制台可跳过 install。安装命令将 Skill 复制到当前用户的 Codex 技能目录，已有同名目录时停止。Codex 重新发现技能后可用 `$codex-todo-sidebar` 调用。
+只需本机网页时，可使用 `node scripts/sidebar.mjs serve`。输出链接包含本次访问码，请勿转发。靠右模式与网页模式共用本机清单，同一时间使用一种。
 
-## 五栏怎么用
+## 功能边界
 
-| 栏目 | 用法 |
-| --- | --- |
-| 执行 | 核对当前进度、本机执行顺序和历史回执。排队不会自行发送或执行。 |
-| 近期 | 记录眼前的工作，点开项目方向调整目标、阶段和优先级。 |
-| 中期 | 维护已明确、稍后推进的事项。 |
-| 远期 | 保存想法和未立项的草稿，需要时转为近期待办。 |
-| 工作 | 汇总工作原卡，按需接入一个 UTF-8 文本文件。 |
+默认靠右模式不会自动切换到当前聊天的任务。需要按对话关联、跳转和引用时，另有[高级接入](codex-todo-sidebar/references/operation.md)，需要用户已有的、明确授权的 Codex 本机调试连接和兼容的对话索引，数据独立存储。该适配依赖宿主界面版本。读取聊天活动须另行开启。
 
-右上角「总待办」可搜索和筛选。左键查看详情，右键编辑或标记完成。文本同步只读，双边编辑时保留差异待核对。阶段验收和子项完成分别记录。
-
-## 桌面接入与隐私
-
-独立模式使用本机回环服务和单独的数据目录。桌面模式需要 Windows 上已有的、使用者授权的 Codex 本机 DevTools 连接及兼容的本地索引，属于可选兼容适配。它会在主窗口挂载临时界面，依赖宿主版本。没有现成连接也能用独立模式。请先看[桌面连接与退出](codex-todo-sidebar/references/operation.md)。
-
-桌面模式按本机对话编号分开清单。识别聊天中的明确记录要求、读取当日活动摘要须另行选择 `--capture`。个人清单、聊天记录、账号配置和业务项目适配器均未打包。执行队列为本机版，外部派单、跨设备通知、专用工程系统及账号启动器不在此版本内。
-
-## 源码与许可
-
-`codex-todo-sidebar/` 为可安装的完整 Skill，含入口、运行手册、控制器、界面、本地存储和自测。第三方代码保留原有许可证，见[依赖说明](codex-todo-sidebar/THIRD_PARTY.md)。本次未为其他代码另行授予开源许可。
+安装包包含完整五栏界面、控制器、脚本、本地存储逻辑和自测，不含个人卡片、聊天记录、账号凭据或专用业务服务。执行队列只在本机记录，不会自动发消息。第三方代码保留[原有许可证](codex-todo-sidebar/THIRD_PARTY.md)，没有为其他代码另授开源许可。
 
 ## English
 
-Codex Todo Sidebar is a Chinese-language, local-first task console for Windows. Run the commands above with Node.js 24+ to start the standalone view. The optional desktop integration requires an existing, authorized local Codex debugging connection and a compatible desktop build. The installation archive contains no user data. Desktop capture and text import are opt-in.
+A Windows task list that follows the Codex desktop window. Keep a single Codex window visible, unzip the release and run Install-and-Open.cmd. The default companion uses Microsoft Edge app mode and Node.js 24+. It works without signing in or enabling a debugging connection. Per-chat linking is a separate, optional mode.

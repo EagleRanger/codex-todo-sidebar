@@ -34,6 +34,7 @@ function client(){
    if(!result.ok)return;
    document.getElementById('hint').hidden=true;
    const panel=window.startPanel();
+   if(panel?.mounted)await call({method:'mounted',width:panel.width,tabs:[...document.querySelector('#project-notes-independent-column-v1').shadowRoot.querySelectorAll('nav button')].map(n=>n.textContent.split(' ')[0])});
    if(!panel?.mounted)throw Error('无法打开待办面板。');
    let version=result.data;
    async function update(){
@@ -52,6 +53,10 @@ function client(){
 async function run(p){
  const b=p.body||{};
  if(p.method==='ready')return seq;
+ if(p.method==='mounted'){
+   fs.writeFileSync(path.join(profile.runtime,'display.json'),JSON.stringify({pid:process.pid,at:new Date().toISOString(),width:Number(p.width),tabs:p.tabs}));
+   return true;
+ }
  if(p.method==='changes')return {seq,batch:[...changes.values()].filter(x=>x.seq>p.since),queue:queue.revision()};
  if(p.threadId!==thread)throw Error('工作区不匹配。');
  if(['state','detail','action','queue-card'].includes(p.method)&&p.project!==home.id)throw Error('清单不匹配。');
@@ -88,12 +93,16 @@ const server=http.createServer(async(req,res)=>{
  }catch(e){reply(200,{ok:false,error:e.status?e.message:'未完成，请重新读取原卡后核对。'});}
 });
 const stopFile=path.join(profile.runtime,'stop.request');
+export const ready=new Promise((resolve,reject)=>{
+server.once('error',reject);
 server.listen(0,'127.0.0.1',()=>{
  host='127.0.0.1:'+server.address().port;origin='http://'+host;
  const render=buildRendererSource({bindingName:'localPanel',solo:{thread,origin},targets:api.targets,allowedThreadIds:[thread],threadProjects:{[thread]:home.id},projectNames:{local:home.name,work:'工作'},queueEnabled:true,preferNear:true});
  source='window.startPanel=()=>'+render+';\n('+client.toString()+')();';
- console.log(origin+'/#'+key);
+ resolve(origin+'/#'+key);
+});
 });
 const timer=setInterval(()=>{if(fs.existsSync(stopFile))close();else watch?.tick();},1500);
-async function close(){clearInterval(timer);stop();server.close();server.closeAllConnections();await watch?.close();}
+let closed=false;
+export async function close(){if(closed)return;closed=true;clearInterval(timer);stop();server.close();server.closeAllConnections();await watch?.close();}
 process.once('SIGINT',close);process.once('SIGTERM',close);
