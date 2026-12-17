@@ -1,0 +1,5 @@
+interface:
+  display_name: "待办侧栏控制台"
+  short_description: "管理本机工作与项目待办，查看阶段目标、执行顺序和完成依据"
+  brand_color: "#536B63"
+  default_prompt: "用 $codex-todo-sidebar 检查本机运行条件，打开我的待办控制台并核对现有任务。"
